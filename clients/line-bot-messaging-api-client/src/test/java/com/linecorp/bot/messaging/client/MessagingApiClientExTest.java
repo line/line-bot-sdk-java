@@ -46,12 +46,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.bridge.SLF4JBridgeHandler;
 
@@ -60,9 +65,12 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.linecorp.bot.client.base.HeaderInterceptor;
 import com.linecorp.bot.client.base.Result;
 import com.linecorp.bot.messaging.model.BroadcastRequest;
+import com.linecorp.bot.messaging.model.CouponCreateRequest;
+import com.linecorp.bot.messaging.model.CouponDiscountRewardRequest;
 import com.linecorp.bot.messaging.model.CouponDiscountRewardResponse;
 import com.linecorp.bot.messaging.model.CouponResponse;
 import com.linecorp.bot.messaging.model.DatetimePickerAction;
+import com.linecorp.bot.messaging.model.DiscountFixedPriceInfoRequest;
 import com.linecorp.bot.messaging.model.DiscountFixedPriceInfoResponse;
 import com.linecorp.bot.messaging.model.FlexBox;
 import com.linecorp.bot.messaging.model.FlexBoxLinearGradient;
@@ -74,6 +82,7 @@ import com.linecorp.bot.messaging.model.GetAggregationUnitNameListResponse;
 import com.linecorp.bot.messaging.model.GetFollowersResponse;
 import com.linecorp.bot.messaging.model.ImageCarouselColumn;
 import com.linecorp.bot.messaging.model.ImageCarouselTemplate;
+import com.linecorp.bot.messaging.model.LotteryAcquisitionConditionRequest;
 import com.linecorp.bot.messaging.model.LotteryAcquisitionConditionResponse;
 import com.linecorp.bot.messaging.model.NarrowcastProgressResponse;
 import com.linecorp.bot.messaging.model.PushMessageRequest;
@@ -828,6 +837,74 @@ public class MessagingApiClientExTest {
         verify(postRequestedFor(urlPathEqualTo("/v2/bot/user/U4af4980629.../richmenu/richmenu-1234abcd")));
     }
 
+    static Stream<Arguments> couponPeriods() {
+        return Stream.of(
+                Arguments.of(1751619751L, null, null, "\"endTimestamp\": 1751619751,"),
+                Arguments.of(null, 1751619751L, 30,
+                        "\"acquireEndTimestamp\": 1751619751, \"expirationDay\": 30,"),
+                Arguments.of(null, null, 365, "\"expirationDay\": 365,"),
+                Arguments.of(null, null, null, "")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("couponPeriods")
+    public void createCoupon(Long endTimestamp, Long acquireEndTimestamp, Integer expirationDay,
+                             String periodJson) {
+        stubFor(post(urlPathEqualTo("/v2/bot/coupon"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("content-type", "application/json")
+                        .withHeader("x-line-request-id", "coupon-request")
+                        .withBody("{\"couponId\":\"abc\"}")));
+
+        final var builder = new CouponCreateRequest.Builder(
+                new LotteryAcquisitionConditionRequest(50, 1),
+                1,
+                1751619750L,
+                "100Yen OFF",
+                CouponCreateRequest.Visibility.PUBLIC,
+                CouponCreateRequest.Timezone.ASIA_TOKYO)
+                .reward(new CouponDiscountRewardRequest(new DiscountFixedPriceInfoRequest(100L)));
+        if (endTimestamp != null) {
+            builder.endTimestamp(endTimestamp);
+        }
+        if (acquireEndTimestamp != null) {
+            builder.acquireEndTimestamp(acquireEndTimestamp);
+        }
+        if (expirationDay != null) {
+            builder.expirationDay(expirationDay);
+        }
+        final var request = builder.build();
+
+        final var result = target.createCoupon(request).join();
+
+        String expectedBody = """
+                {
+                  "title": "100Yen OFF",
+                  "startTimestamp": 1751619750,
+                  $PERIOD
+                  "visibility": "PUBLIC",
+                  "maxUseCountPerTicket": 1,
+                  "timezone": "ASIA_TOKYO",
+                  "reward": {
+                    "type": "discount",
+                    "priceInfo": {"type": "fixed", "fixedAmount": 100}
+                  },
+                  "acquisitionCondition": {
+                    "type": "lottery",
+                    "lotteryProbability": 50,
+                    "maxAcquireCount": 1
+                  }
+                }
+                """.replace("$PERIOD", periodJson);
+
+        assertThat(result.requestId()).isEqualTo("coupon-request");
+        assertThat(requireNonNull(result.body()).couponId()).isEqualTo("abc");
+        verify(postRequestedFor(urlPathEqualTo("/v2/bot/coupon"))
+                .withRequestBody(equalToJson(expectedBody)));
+    }
+
     @Test
     public void closeCoupon() {
         stubFor(put(urlPathTemplate("/v2/bot/coupon/{couponId}/close"))
@@ -845,8 +922,9 @@ public class MessagingApiClientExTest {
         verify(putRequestedFor(urlPathEqualTo("/v2/bot/coupon/abc/close")));
     }
 
-    @Test
-    public void getCouponDetail() {
+    @ParameterizedTest
+    @CsvSource(value = {"1751619751, 30", "null, 365", "null, null"}, nullValues = "null")
+    public void getCouponDetail(Long acquireEndTimestamp, Integer expirationDay) {
         stubFor(get(urlPathTemplate("/v2/bot/coupon/{couponId}"))
                 .willReturn(aResponse()
                         .withStatus(200)
@@ -860,7 +938,9 @@ public class MessagingApiClientExTest {
                                     "barcodeImageUrl": "https://example.com/barcode.png",
                                     "couponCode": "1234567890",
                                     "startTimestamp": 1751619750,
-                                    "endTimestamp": 1751619751,
+                                    "endTimestamp": 1800000000,
+                                    "acquireEndTimestamp": $ACQUIRE_END_TIMESTAMP,
+                                    "expirationDay": $EXPIRATION_DAY,
                                     "visibility": "PUBLIC",
                                     "maxUseCountPerTicket": 1,
                                     "timezone": "ASIA_TOKYO",
@@ -879,7 +959,8 @@ public class MessagingApiClientExTest {
                                     },
                                     "status": "RUNNING"
                                 }
-                                """)
+                                """.replace("$ACQUIRE_END_TIMESTAMP", String.valueOf(acquireEndTimestamp))
+                                .replace("$EXPIRATION_DAY", String.valueOf(expirationDay)))
                 )
         );
 
@@ -896,7 +977,9 @@ public class MessagingApiClientExTest {
         assertThat(result.body().barcodeImageUrl().toString()).isEqualTo("https://example.com/barcode.png");
         assertThat(result.body().couponCode()).isEqualTo("1234567890");
         assertThat(result.body().startTimestamp()).isEqualTo(1751619750L);
-        assertThat(result.body().endTimestamp()).isEqualTo(1751619751L);
+        assertThat(result.body().endTimestamp()).isEqualTo(1800000000L);
+        assertThat(result.body().acquireEndTimestamp()).isEqualTo(acquireEndTimestamp);
+        assertThat(result.body().expirationDay()).isEqualTo(expirationDay);
         assertThat(result.body().visibility()).isEqualTo(CouponResponse.Visibility.PUBLIC);
         assertThat(result.body().maxUseCountPerTicket()).isEqualTo(1);
         assertThat(result.body().timezone()).isEqualTo(CouponResponse.Timezone.ASIA_TOKYO);
