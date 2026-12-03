@@ -27,7 +27,11 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Request object for creating a coupon. Contains all configurable coupon properties. */
+/**
+ * Request object for creating a coupon. Contains all configurable coupon properties. Specify the
+ * coupon period using one of these patterns: - endTimestamp - acquireEndTimestamp with
+ * expirationDay - expirationDay only - no period fields
+ */
 @JsonInclude(Include.NON_NULL)
 @javax.annotation.Generated(value = "com.linecorp.bot.codegen.LineJavaCodegenGenerator")
 public record CouponCreateRequest(
@@ -39,8 +43,21 @@ public record CouponCreateRequest(
     @JsonProperty("couponCode") String couponCode,
     /** Detailed description of the coupon. Displayed to users. */
     @JsonProperty("description") String description,
-    /** Coupon expiration time (epoch seconds). Coupon cannot be used after this time. */
+    /**
+     * End time for coupon acquisition and usage (epoch seconds). Users can acquire and use the
+     * coupon until this time. Do not specify with acquireEndTimestamp or expirationDay.
+     */
     @JsonProperty("endTimestamp") Long endTimestamp,
+    /**
+     * End time for coupon acquisition (epoch seconds). Acquisition has no end time when this field
+     * is omitted. Specify with expirationDay, and do not specify with endTimestamp.
+     */
+    @JsonProperty("acquireEndTimestamp") Long acquireEndTimestamp,
+    /**
+     * Number of days a ticket remains usable after acquisition. The ticket expires at the end of
+     * the day this many days after it is acquired. minimum: 1 maximum: 365
+     */
+    @JsonProperty("expirationDay") Integer expirationDay,
     /** URL of the main image representing the coupon. Displayed in the coupon list. */
     @JsonProperty("imageUrl") String imageUrl,
     /**
@@ -153,6 +170,8 @@ public record CouponCreateRequest(
     private String couponCode;
     private String description;
     private Long endTimestamp;
+    private Long acquireEndTimestamp;
+    private Integer expirationDay;
     private String imageUrl;
     private Integer maxUseCountPerTicket;
     private Long startTimestamp;
@@ -164,7 +183,6 @@ public record CouponCreateRequest(
 
     public Builder(
         AcquisitionConditionRequest acquisitionCondition,
-        Long endTimestamp,
         Integer maxUseCountPerTicket,
         Long startTimestamp,
         String title,
@@ -172,8 +190,6 @@ public record CouponCreateRequest(
         Timezone timezone) {
 
       this.acquisitionCondition = acquisitionCondition;
-
-      this.endTimestamp = endTimestamp;
 
       this.maxUseCountPerTicket = maxUseCountPerTicket;
 
@@ -201,6 +217,21 @@ public record CouponCreateRequest(
       return this;
     }
 
+    public Builder endTimestamp(Long endTimestamp) {
+      this.endTimestamp = endTimestamp;
+      return this;
+    }
+
+    public Builder acquireEndTimestamp(Long acquireEndTimestamp) {
+      this.acquireEndTimestamp = acquireEndTimestamp;
+      return this;
+    }
+
+    public Builder expirationDay(Integer expirationDay) {
+      this.expirationDay = expirationDay;
+      return this;
+    }
+
     public Builder imageUrl(String imageUrl) {
       this.imageUrl = imageUrl;
       return this;
@@ -223,6 +254,8 @@ public record CouponCreateRequest(
           couponCode,
           description,
           endTimestamp,
+          acquireEndTimestamp,
+          expirationDay,
           imageUrl,
           maxUseCountPerTicket,
           startTimestamp,

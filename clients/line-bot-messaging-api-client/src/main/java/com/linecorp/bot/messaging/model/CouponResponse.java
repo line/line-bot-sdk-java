@@ -40,8 +40,18 @@ public record CouponResponse(
     @JsonProperty("couponCode") String couponCode,
     /** Detailed description of the coupon. Displayed to users. */
     @JsonProperty("description") String description,
-    /** Coupon expiration time (epoch seconds). Coupon cannot be used after this time. */
+    /**
+     * End time for coupon usage (epoch seconds). Contains the endTimestamp specified at creation,
+     * or a future timestamp when endTimestamp was omitted.
+     */
     @JsonProperty("endTimestamp") Long endTimestamp,
+    /** End time for coupon acquisition (epoch seconds). Null when acquisition has no end time. */
+    @JsonProperty("acquireEndTimestamp") Long acquireEndTimestamp,
+    /**
+     * Number of days a ticket remains usable after acquisition. Null when the coupon does not
+     * expire based on the ticket acquisition date. minimum: 1 maximum: 365
+     */
+    @JsonProperty("expirationDay") Integer expirationDay,
     /** URL of the main image representing the coupon. Displayed in the coupon list. */
     @JsonProperty("imageUrl") URI imageUrl,
     /** Maximum number of coupons that can be issued in total. */
@@ -176,6 +186,8 @@ public record CouponResponse(
     private String couponCode;
     private String description;
     private Long endTimestamp;
+    private Long acquireEndTimestamp;
+    private Integer expirationDay;
     private URI imageUrl;
     private Long maxAcquireCount;
     private Integer maxUseCountPerTicket;
@@ -214,6 +226,16 @@ public record CouponResponse(
 
     public Builder endTimestamp(Long endTimestamp) {
       this.endTimestamp = endTimestamp;
+      return this;
+    }
+
+    public Builder acquireEndTimestamp(Long acquireEndTimestamp) {
+      this.acquireEndTimestamp = acquireEndTimestamp;
+      return this;
+    }
+
+    public Builder expirationDay(Integer expirationDay) {
+      this.expirationDay = expirationDay;
       return this;
     }
 
@@ -289,6 +311,8 @@ public record CouponResponse(
           couponCode,
           description,
           endTimestamp,
+          acquireEndTimestamp,
+          expirationDay,
           imageUrl,
           maxAcquireCount,
           maxUseCountPerTicket,
